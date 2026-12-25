@@ -338,8 +338,9 @@
     };
 
     /**
-     * 受け取ったキーを、ブラウザーの動き (文字を入れる・フォームを送る) からも、ページのほかのリスナーからも隠す。
-     * 確定の Enter で、Enter で送信するページが送信しないように。リスナーは window の capture で付けるので、ページのリスナーより先に動く
+     * 受け取ったキーを、ブラウザーの動き (文字を入れる・フォームを送る) から止め、それより後のリスナーにも届けない。
+     * 確定の Enter で、Enter で送信するページが送信しないように。リスナーは window の capture で付けるが、
+     * それより先に window の capture に付けられたページのリスナーには先に届く (止められない)
      */
     const consume = (e) => {
       e.preventDefault();
@@ -498,7 +499,7 @@
         element.setRangeText(text, element.selectionStart - removeBefore.length, element.selectionEnd, "end");
         const caret = element.selectionStart - caretBack;
         element.setSelectionRange(caret, caret);
-        element.dispatchEvent(new Event("input", { bubbles: true }));
+        element.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
       },
       selection: () => ({ start: element.selectionStart, end: element.selectionEnd }),
       /**
@@ -511,7 +512,7 @@
         const shift = (i) => (i >= at.end ? i + text.length - (at.end - start) : Math.min(i, start));
         element.setRangeText(text, start, at.end);
         element.setSelectionRange(shift(selectionStart), shift(selectionEnd), selectionDirection);
-        element.dispatchEvent(new Event("input", { bubbles: true }));
+        element.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
         return { start: start + text.length, end: start + text.length };
       },
       /**
@@ -540,7 +541,7 @@
           element.setSelectionRange(caret, caret);
           return;
         }
-        element.dispatchEvent(new Event("input", { bubbles: true }));
+        element.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
       },
       collapsed: () => element.selectionStart === element.selectionEnd,
       caretRect: () => textCaretRect(element),
@@ -811,7 +812,9 @@
     const pressKey = (key, repeat = false) => {
       if (!active) return;
       const { element, field } = active;
-      if (element.dispatchEvent(new KeyboardEvent("keydown", { key, repeat, bubbles: true, cancelable: true }))) field.passKey(key);
+      // composed: true でないと、Shadow DOM 内の入力欄ではイベントが ShadowRoot を越えず、window の onKeyDown に届かない
+      // (dispatchEvent が true を返し、変換を通らずローマ字がそのまま入ってしまう)
+      if (element.dispatchEvent(new KeyboardEvent("keydown", { key, repeat, bubbles: true, cancelable: true, composed: true }))) field.passKey(key);
       drawCaret();
     };
     let repeatTimer = 0;
