@@ -181,10 +181,8 @@ class Helper {
 std::string Answer(Helper& helper, absl::string_view line) {
   const std::vector<absl::string_view> fields = absl::StrSplit(line, '\t');
   if (fields[0] == "C" && fields.size() >= 3) return helper.Convert(fields[1], fields[2]);
-  if (fields[0] == "L" && fields.size() >= 3) return helper.Learn(fields[1], fields[2]) ? "OK" : "NG";
   if (fields[0] == "R" && fields.size() >= 2) return helper.Reverse(fields[1]);
   if (fields[0] == "D" && fields.size() >= 2) return helper.SetDictionary(fields[1]) ? "OK" : "NG";
-  if (fields[0] == "S") return helper.Save() ? "OK" : "NG";
   return "";
 }
 
@@ -245,7 +243,8 @@ int main(int argc, char** argv) {
   std::string line;
   while (std::getline(std::cin, line)) {
     if (!line.empty() && line.back() == '\r') line.pop_back();
-    if (absl::string_view(line).substr(0, line.find('\t')) == "Q") break;
+    const std::vector<absl::string_view> fields = absl::StrSplit(line, '\t');
+    if (fields.empty() || fields[0] == "Q") break;
     std::cout << Answer(helper, line) << "\n";
     std::cout.flush();
   }
