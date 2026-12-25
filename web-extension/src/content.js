@@ -17,6 +17,7 @@
   const TEXT_INPUT_TYPES = new Set(["text", "search", "url", "tel"]);
 
   let enginePromise = null;
+  // 付けた (付けている途中の) 入力欄 -> { attachment }。エンジンを読み込んでいる間は attachment が null
   const attachments = new Map();
   let disabledSites = [];
   // 一時的にオフ (ショートカットキー・ポップアップ。background.js がブラウザーの起動でオンに戻す)
@@ -126,23 +127,71 @@
     return element;
   }
 
+  // 付けた入力欄が DOM から外れたら外す (SPA が入力欄を作り直すたびに、候補の欄やリスナーが残らないように)。
+  // Shadow DOM の中の入力欄は、その Shadow DOM の変化も見る。付けている入力欄が無くなったら見るのをやめる
+  const observedRoots = new Set();
+  const removalObserver = new MutationObserver(() => {
+    for (const [element, entry] of attachments) {
+      // 別の Shadow DOM へ移されたときも、移った先を見る
+      if (element.isConnected) watchRemovals(element);
+      else detachEntry(element, entry);
+    }
+  });
+
+  function watchRemovals(element) {
+    const root = element.getRootNode();
+    if (observedRoots.has(root)) return;
+    observedRoots.add(root);
+    removalObserver.observe(root, { childList: true, subtree: true });
+  }
+
+  function detachAttachment(entry) {
+    try {
+      entry.attachment?.detach();
+    } catch (error) {
+      console.warn("Meltype: 入力欄から外せませんでした", error);
+    }
+  }
+
+  /** 入力欄 1 つを外す。entry が今のものでなければ何もしない (読み込み中に外れて、付け直されたとき) */
+  function detachEntry(element, entry) {
+    if (attachments.get(element) !== entry) return;
+    attachments.delete(element);
+    if (attachments.size === 0) {
+      removalObserver.disconnect();
+      observedRoots.clear();
+    }
+    detachAttachment(entry);
+  }
+
   async function attachTo(candidate) {
     if (!siteEnabled() || blocked) return;
     const element = target(candidate);
-    if (!element || attachments.has(element)) return;
-    attachments.set(element, null);
+    if (!element || !element.isConnected || attachments.has(element)) return;
+    const entry = { attachment: null };
+    attachments.set(element, entry);
+    watchRemovals(element);
     try {
       const engine = await loadEngine();
-      if (siteEnabled() && attachments.has(element)) attachments.set(element, engine.attach(element));
+      // 読み込んでいる間に外れた・オフになった入力欄には付けない
+      if (!siteEnabled() || !element.isConnected || attachments.get(element) !== entry) {
+        detachEntry(element, entry);
+        return;
+      }
+      entry.attachment = engine.attach(element);
+      if (!element.isConnected) detachEntry(element, entry);
     } catch (error) {
-      attachments.delete(element);
+      detachEntry(element, entry);
       console.warn("Meltype: 読み込めませんでした", error);
     }
   }
 
   function detachAll() {
-    for (const attachment of attachments.values()) attachment?.detach();
+    const entries = [...attachments.values()];
     attachments.clear();
+    removalObserver.disconnect();
+    observedRoots.clear();
+    for (const entry of entries) detachAttachment(entry);
   }
 
   api.storage.local.get(["disabledSites", "paused"]).then((value) => {
